@@ -251,6 +251,20 @@ fn swift_target_renders_async_complete_return_shapes() {
     ])));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn swift_6_compiles_async_exports() {
+    let output = rendered_output(SourceFixture::many([
+        "records/person",
+        "exports/async_complete_return_shapes",
+        "exports/async_record_parameter",
+    ]));
+    compile_swift(
+        &output,
+        &["-swift-version", "6", "-emit-sil", "-o", "/dev/null"],
+    );
+}
+
 #[test]
 fn swift_target_renders_async_class_methods() {
     insta::assert_snapshot!(rendered_fixture("exports/async_class_methods"));
