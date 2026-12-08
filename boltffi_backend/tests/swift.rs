@@ -116,6 +116,42 @@ fn swift_file(output: &GeneratedOutput) -> &GeneratedFile {
         .expect("Swift target should render a Swift source file")
 }
 
+#[cfg(target_os = "macos")]
+fn compile_swift(output: &GeneratedOutput, args: &[&str]) {
+    let directory = env::temp_dir().join(format!(
+        "boltffi-swift-compile-{}-{}",
+        std::process::id(),
+        UNIX_EPOCH.elapsed().expect("system clock").as_nanos()
+    ));
+    output.files().iter().for_each(|file| {
+        let path = directory.join(file.path().as_path());
+        fs::create_dir_all(path.parent().expect("generated file directory"))
+            .expect("create generated file directory");
+        fs::write(path, file.contents()).expect("write generated file");
+    });
+    fs::write(
+        directory.join("module.modulemap"),
+        "module DemoFFI { header \"boltffi.h\" export * }\n",
+    )
+    .expect("write C module map");
+    let compilation = Command::new("swiftc")
+        .args(["-parse-as-library", "-module-name", "SwiftFixture"])
+        .arg("-I")
+        .arg(&directory)
+        .args(args)
+        .arg(directory.join(swift_file(output).path().as_path()))
+        .output()
+        .expect("run Swift compiler");
+    assert!(
+        compilation.status.success(),
+        "generated Swift failed to compile in {}:\n{}\n{}",
+        directory.display(),
+        String::from_utf8_lossy(&compilation.stdout),
+        String::from_utf8_lossy(&compilation.stderr)
+    );
+    fs::remove_dir_all(directory).expect("remove Swift compilation directory");
+}
+
 fn rendered_snapshot(swift_file: &GeneratedFile, contents: &str) -> String {
     format!(
         "===== {} =====\n{}",
@@ -213,6 +249,20 @@ fn swift_target_renders_async_complete_return_shapes() {
         "records/person",
         "exports/async_complete_return_shapes",
     ])));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn swift_6_compiles_async_exports() {
+    let output = rendered_output(SourceFixture::many([
+        "records/person",
+        "exports/async_complete_return_shapes",
+        "exports/async_record_parameter",
+    ]));
+    compile_swift(
+        &output,
+        &["-swift-version", "6", "-emit-sil", "-o", "/dev/null"],
+    );
 }
 
 #[test]
@@ -618,12 +668,6 @@ fn swift_target_rejects_defaults_on_inout_parameters() {
 #[cfg(target_os = "macos")]
 #[test]
 fn swift_parameter_defaults_compile_at_call_sites() {
-    let directory = env::temp_dir().join(format!(
-        "boltffi-swift-defaults-{}-{}",
-        std::process::id(),
-        UNIX_EPOCH.elapsed().expect("system clock").as_nanos()
-    ));
-    fs::create_dir_all(&directory).expect("create Swift compilation directory");
     [
         SwiftHost::new("DemoFFI").expect("Swift host"),
         SwiftHost::new("DemoFFI")
@@ -635,35 +679,17 @@ fn swift_parameter_defaults_compile_at_call_sites() {
     .for_each(|host| {
         let output =
             rendered_output_with_host(SourceFixture::one("exports/parameter_defaults"), host);
-        output.files().iter().for_each(|file| {
-            let path = directory.join(file.path().as_path());
-            fs::create_dir_all(path.parent().expect("generated file directory"))
-                .expect("create generated file directory");
-            fs::write(path, file.contents()).expect("write generated file");
-        });
-        fs::write(
-            directory.join("module.modulemap"),
-            "module DemoFFI { header \"boltffi.h\" export * }\n",
-        )
-        .expect("write C module map");
-        let compilation = Command::new("swiftc")
-            .args(["-typecheck", "-I"])
-            .arg(&directory)
-            .arg(directory.join(swift_file(&output).path().as_path()))
-            .arg(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/swift/default_arguments.swift"
-            ))
-            .output()
-            .expect("run Swift compiler");
-        assert!(
-            compilation.status.success(),
-            "generated Swift failed to compile:\n{}\n{}",
-            String::from_utf8_lossy(&compilation.stdout),
-            String::from_utf8_lossy(&compilation.stderr)
+        compile_swift(
+            &output,
+            &[
+                "-typecheck",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/swift/default_arguments.swift"
+                ),
+            ],
         );
     });
-    fs::remove_dir_all(directory).expect("remove Swift compilation directory");
 }
 
 #[test]

@@ -1,5 +1,5 @@
-private final class BoltFFIFutureState<T>: @unchecked Sendable {
-    typealias Continuation = CheckedContinuation<T, Error>
+private final class BoltFFIFutureState: @unchecked Sendable {
+    typealias Continuation = CheckedContinuation<Void, Error>
 
     enum Finish {
         case finished
@@ -129,12 +129,12 @@ private let boltffiAsyncPollCallback: @convention(c) (UInt64, Int8) -> Void = { 
 func boltffiAsyncCall<T>(
     futureHandle: RustFutureHandle?,
     poll: @escaping (RustFutureHandle?, UInt64, (@convention(c) (UInt64, Int8) -> Void)?) -> Int8,
-    cancel: @escaping (RustFutureHandle?) -> Void,
+    cancel: @escaping @Sendable (RustFutureHandle?) -> Void,
     free: @escaping (RustFutureHandle?) -> Void,
     complete: @escaping (RustFutureHandle?, UnsafeMutablePointer<FfiStatus>?) throws -> T
 ) async throws -> T {
-    let state = BoltFFIFutureState<T>(handle: futureHandle, free: free)
-    return try await withTaskCancellationHandler {
+    let state = BoltFFIFutureState(handle: futureHandle, free: free)
+    try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
             guard state.install(continuation) else {
                 // Cancellation finished the call before the first poll, so no poll will use the handle.
@@ -143,33 +143,16 @@ func boltffiAsyncCall<T>(
                 return
             }
             let driver = BoltFFIAsyncPollDriver(
-                futureHandle: futureHandle,
+                futureHandle: state.handle,
                 poll: poll,
                 ready: {
-                    let finish = state.finish()
-                    if case .finished = finish {
+                    switch state.finish() {
+                    case .finished:
                         state.releaseCancelledHandle()
-                        return
-                    }
-                    var status = FfiStatus()
-                    do {
-                        let value = try complete(futureHandle, &status)
-                        free(futureHandle)
-                        switch finish {
-                        case .withContinuation(let continuation):
-                            if status.code == 0 {
-                                continuation.resume(returning: value)
-                            } else {
-                                continuation.resume(throwing: FfiError(message: "FFI failed in async completion with code \(status.code)"))
-                            }
-                        case .withoutContinuation, .finished:
-                            break
-                        }
-                    } catch {
-                        free(futureHandle)
-                        if case .withContinuation(let continuation) = finish {
-                            continuation.resume(throwing: error)
-                        }
+                    case .withoutContinuation:
+                        break
+                    case .withContinuation(let continuation):
+                        continuation.resume()
                     }
                 },
                 canPoll: { state.canPoll() },
@@ -191,4 +174,13 @@ func boltffiAsyncCall<T>(
             continuation.resume(throwing: CancellationError())
         }
     }
+
+    // Only the ready path reaches here; cancellation owns handle cleanup otherwise.
+    defer { free(futureHandle) }
+    var status = FfiStatus()
+    let value = try complete(futureHandle, &status)
+    guard status.code == 0 else {
+        throw FfiError(message: "FFI failed in async completion with code \(status.code)")
+    }
+    return value
 }
