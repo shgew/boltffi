@@ -43,7 +43,7 @@ private final class StatusMapperWrapper {
     }
 }
 
-private var boltffiStatusMapperVtable: ___StatusMapperVTable = {
+private func boltffiStatusMapperVtable() -> ___StatusMapperVTable {
     ___StatusMapperVTable(
         free: { handle in
             guard handle != 0 else { return }
@@ -61,11 +61,14 @@ private var boltffiStatusMapperVtable: ___StatusMapperVTable = {
             return wrapper.impl.mapStatus(status: Status(fromC: status)).cValue
         }
     )
-}()
+}
 
 private enum StatusMapperBridge {
     private static let register: Void = {
-        boltffi_register_callback_4demo12StatusMapper(&boltffiStatusMapperVtable)
+        // Rust keeps this pointer for the lifetime of the program.
+        let vtable = UnsafeMutablePointer<___StatusMapperVTable>.allocate(capacity: 1)
+        vtable.initialize(to: boltffiStatusMapperVtable())
+        boltffi_register_callback_4demo12StatusMapper(vtable)
     }()
 
     static func create(_ impl: StatusMapper) -> BoltFFICallbackHandle {

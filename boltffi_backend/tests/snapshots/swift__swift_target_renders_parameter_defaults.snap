@@ -356,7 +356,7 @@ private final class DefaultHandlerWrapper {
     }
 }
 
-private var boltffiDefaultHandlerVtable: ___DefaultHandlerVTable = {
+private func boltffiDefaultHandlerVtable() -> ___DefaultHandlerVTable {
     ___DefaultHandlerVTable(
         free: { handle in
             guard handle != 0 else { return }
@@ -374,11 +374,14 @@ private var boltffiDefaultHandlerVtable: ___DefaultHandlerVTable = {
             return wrapper.impl.apply(value: value)
         }
     )
-}()
+}
 
 private enum DefaultHandlerBridge {
     private static let register: Void = {
-        boltffi_register_callback_4demo14DefaultHandler(&boltffiDefaultHandlerVtable)
+        // Rust keeps this pointer for the lifetime of the program.
+        let vtable = UnsafeMutablePointer<___DefaultHandlerVTable>.allocate(capacity: 1)
+        vtable.initialize(to: boltffiDefaultHandlerVtable())
+        boltffi_register_callback_4demo14DefaultHandler(vtable)
     }()
 
     static func create(_ impl: DefaultHandler) -> BoltFFICallbackHandle {
@@ -401,7 +404,7 @@ private final class HandlerWrapper {
     }
 }
 
-private var boltffiHandlerVtable: ___HandlerVTable = {
+private func boltffiHandlerVtable() -> ___HandlerVTable {
     ___HandlerVTable(
         free: { handle in
             guard handle != 0 else { return }
@@ -419,11 +422,14 @@ private var boltffiHandlerVtable: ___HandlerVTable = {
             return wrapper.impl.process(value: value)
         }
     )
-}()
+}
 
 private enum HandlerBridge {
     private static let register: Void = {
-        boltffi_register_callback_4demo7Handler(&boltffiHandlerVtable)
+        // Rust keeps this pointer for the lifetime of the program.
+        let vtable = UnsafeMutablePointer<___HandlerVTable>.allocate(capacity: 1)
+        vtable.initialize(to: boltffiHandlerVtable())
+        boltffi_register_callback_4demo7Handler(vtable)
     }()
 
     static func create(_ impl: Handler) -> BoltFFICallbackHandle {

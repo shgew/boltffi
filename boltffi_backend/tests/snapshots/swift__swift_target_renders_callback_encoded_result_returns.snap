@@ -30,7 +30,7 @@ private final class MessageMapperWrapper {
     }
 }
 
-private var boltffiMessageMapperVtable: ___MessageMapperVTable = {
+private func boltffiMessageMapperVtable() -> ___MessageMapperVTable {
     ___MessageMapperVTable(
         free: { handle in
             guard handle != 0 else { return }
@@ -60,11 +60,14 @@ private var boltffiMessageMapperVtable: ___MessageMapperVTable = {
             }
         }
     )
-}()
+}
 
 private enum MessageMapperBridge {
     private static let register: Void = {
-        boltffi_register_callback_4demo13MessageMapper(&boltffiMessageMapperVtable)
+        // Rust keeps this pointer for the lifetime of the program.
+        let vtable = UnsafeMutablePointer<___MessageMapperVTable>.allocate(capacity: 1)
+        vtable.initialize(to: boltffiMessageMapperVtable())
+        boltffi_register_callback_4demo13MessageMapper(vtable)
     }()
 
     static func create(_ impl: MessageMapper) -> BoltFFICallbackHandle {
