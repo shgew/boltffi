@@ -40,7 +40,7 @@ private final class {{ callback.proxy() }}: {{ callback.name() }}, {{ callback.b
 }
 {%- endif %}
 
-private var {{ callback.vtable() }}: {{ callback.vtable_type() }} = {
+private func {{ callback.vtable() }}() -> {{ callback.vtable_type() }} {
     {{ callback.vtable_type() }}(
         free: { handle in
             guard handle != 0 else { return }
@@ -56,11 +56,14 @@ private var {{ callback.vtable() }}: {{ callback.vtable_type() }} = {
 {{ method.body() }}
         }{% endfor %}
     )
-}()
+}
 
 private enum {{ callback.bridge() }} {
     private static let register: Void = {
-        {{ callback.register() }}(&{{ callback.vtable() }})
+        // Rust keeps this pointer for the lifetime of the program.
+        let vtable = UnsafeMutablePointer<{{ callback.vtable_type() }}>.allocate(capacity: 1)
+        vtable.initialize(to: {{ callback.vtable() }}())
+        {{ callback.register() }}(vtable)
     }()
 
 {%- if callback.proxy_required() %}
